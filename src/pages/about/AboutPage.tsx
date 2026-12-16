@@ -92,7 +92,7 @@ export default function AboutPage() {
 					<ul className="aboutList">
 						<li>Use Check to submit the sentence you built.</li>
 						<li>Build checks give feedback without requiring an account.</li>
-						<li>Practice checks work without an account. Log in to save results.</li>
+						<li>Practice checks work without an account. Results are saved in this browser.</li>
 						<li>
 							If an answer is not quite right, feedback can explain what needs to change.
 						</li>
@@ -101,10 +101,10 @@ export default function AboutPage() {
 				</section>
 
 				<section className="aboutSection" aria-labelledby="about-account-heading">
-					<h2 id="about-account-heading">Accounts, stats, and history</h2>
+					<h2 id="about-account-heading">Stats and history</h2>
 					<p>
-						An account lets Bunsho Builder save your practice checks, show your accuracy by
-						mode and difficulty, and reopen past answers from the history drawer.
+						This browser saves your practice checks, shows your accuracy by
+						mode and difficulty, and lets you reopen past answers from the history drawer. History does not sync between devices and is removed when browser data is cleared.
 					</p>
 					<p>
 						The stats page groups results across all games and each individual mode, so you

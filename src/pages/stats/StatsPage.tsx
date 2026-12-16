@@ -1,18 +1,13 @@
-import { useEffect, useState } from "react"
-import { Navigate } from "react-router-dom"
-import { getErrorMessage } from "../../api/errors"
-import { getUserGameHistory, getUserStats } from "../../api/users"
-import type { GameHistoryResponse, GameStats, StatsDifficulty, User } from "../../api/types"
+import { useState } from "react"
+import type { GameStats, StatsDifficulty } from "../../api/types"
 import {
-	emptyGameStatsResponse,
+ hasHistoryStorageFailed,
 	GAME_RECENT_FILTERS,
 	GAME_STAT_FILTERS,
 	getGameStatsGroupFromHistoryItems,
 	getLocalGameHistory,
 	getLocalGameStats,
-	hasRecordedStats,
 	normalizeGameStats,
-	normalizeGameStatsResponse,
 	parseGameRecentLimit,
 } from "../../gameStatsStorage"
 import { GameHistoryDrawer, useGameHistoryDrawer } from "./GameHistoryDrawer"
@@ -72,162 +67,16 @@ function StatPanel({
 	)
 }
 
-function hasHistoryItems(history?: GameHistoryResponse | null) {
-	return Boolean(history?.items?.length)
-}
-
-function isAuthenticationError(error: unknown) {
-	return Boolean(error && typeof error === "object" && "status" in error && error.status === 401)
-}
-
-export default function StatsPage({
-	currentUser,
-	onAuthExpired,
-}: {
-	currentUser?: User | null
-	onAuthExpired?: () => void
-}) {
-	const [stats, setStats] = useState(() =>
-		currentUser
-			? getLocalGameStats(currentUser.id, {
-					todayOnly: false,
-				})
-			: emptyGameStatsResponse(),
-	)
-	const [recentStats, setRecentStats] = useState(() => getGameStatsGroupFromHistoryItems())
-	const [selectedDifficulty, setSelectedDifficulty] = useState<StatsDifficulty>("all")
-	const [selectedRecentRange, setSelectedRecentRange] = useState("all")
-	const [status, setStatus] = useState("idle")
-	const [message, setMessage] = useState("")
-	const [recentStatus, setRecentStatus] = useState("idle")
-	const [recentMessage, setRecentMessage] = useState("")
-	const gameHistory = useGameHistoryDrawer(currentUser)
-	const isFreeStatsLimited = false
-	// TODO(premium): Re-enable free stats/history limits: currentUser?.plan !== "premium"
-	const selectedRecentLimit = parseGameRecentLimit(selectedRecentRange)
-	const visibleStats = selectedRecentLimit
-		? recentStats
-		: stats.byDifficulty?.[selectedDifficulty] || stats
-
-	useEffect(() => {
-		if (!currentUser) return
-		const userId = currentUser.id
-
-		const controller = new AbortController()
-		const localStats = getLocalGameStats(userId, {
-			todayOnly: isFreeStatsLimited,
-		})
-		setStats(localStats)
-
-		async function loadStats() {
-			setStatus("loading")
-			setMessage("")
-
-			try {
-				const nextStats = await getUserStats(userId, { signal: controller.signal })
-				if (controller.signal.aborted) return
-				const normalizedStats = normalizeGameStatsResponse(nextStats, localStats)
-				setStats(hasRecordedStats(normalizedStats) ? normalizedStats : localStats)
-				setStatus("ready")
-			} catch (error) {
-				if (error instanceof Error && error.name === "AbortError") return
-
-				if (isAuthenticationError(error)) {
-					onAuthExpired?.()
-					return
-				}
-
-				if (error && typeof error === "object" && "status" in error && error.status === 404) {
-					setStats(localStats)
-					setStatus("ready")
-					return
-				}
-
-				setStatus("error")
-				setMessage(getErrorMessage(error, "Could not load stats."))
-			}
-		}
-
-		loadStats()
-
-		return () => {
-			controller.abort()
-		}
-	}, [currentUser, isFreeStatsLimited, onAuthExpired])
-
-	useEffect(() => {
-		if (!currentUser) return
-		const userId = currentUser.id
-
-		if (!selectedRecentLimit) {
-			setRecentStatus("idle")
-			setRecentMessage("")
-			setRecentStats(getGameStatsGroupFromHistoryItems())
-			return
-		}
-
-		const controller = new AbortController()
-		const query = {
-			mode: "all",
-			difficulty: selectedDifficulty,
-			limit: selectedRecentLimit,
-			offset: 0,
-		}
-		const localHistory = getLocalGameHistory(userId, query, {
-			todayOnly: isFreeStatsLimited,
-		})
-
-		async function loadRecentStats() {
-			setRecentStatus("loading")
-			setRecentMessage("")
-			setRecentStats(getGameStatsGroupFromHistoryItems())
-
-			try {
-				const remoteHistory = await getUserGameHistory(userId, {
-					...query,
-					signal: controller.signal,
-				})
-				if (controller.signal.aborted) return
-
-				const history =
-					hasHistoryItems(remoteHistory) || !hasHistoryItems(localHistory)
-						? remoteHistory
-						: localHistory
-				setRecentStats(getGameStatsGroupFromHistoryItems(history.items || []))
-				setRecentStatus("ready")
-			} catch (error) {
-				if (error instanceof Error && error.name === "AbortError") return
-
-				if (isAuthenticationError(error)) {
-					onAuthExpired?.()
-					return
-				}
-
-				if (
-					hasHistoryItems(localHistory) ||
-					(error && typeof error === "object" && "status" in error && error.status === 404)
-				) {
-					setRecentStats(getGameStatsGroupFromHistoryItems(localHistory.items || []))
-					setRecentStatus("ready")
-					return
-				}
-
-				setRecentStats(getGameStatsGroupFromHistoryItems())
-				setRecentStatus("error")
-				setRecentMessage(getErrorMessage(error, "Could not load recent stats."))
-			}
-		}
-
-		loadRecentStats()
-
-		return () => {
-			controller.abort()
-		}
-	}, [currentUser, isFreeStatsLimited, onAuthExpired, selectedDifficulty, selectedRecentLimit])
-
-	if (!currentUser) {
-		return <Navigate to="/login" replace />
-	}
+export default function StatsPage() {
+ const [selectedDifficulty, setSelectedDifficulty] = useState<StatsDifficulty>("all")
+ const [selectedRecentRange, setSelectedRecentRange] = useState("all")
+ const gameHistory = useGameHistoryDrawer()
+ const selectedRecentLimit = parseGameRecentLimit(selectedRecentRange)
+ const stats = getLocalGameStats("browser")
+ const recentStats = getGameStatsGroupFromHistoryItems(getLocalGameHistory("browser", {
+  difficulty: selectedDifficulty, limit: selectedRecentLimit || 50,
+ }).items)
+ const visibleStats = selectedRecentLimit ? recentStats : stats.byDifficulty[selectedDifficulty]
 
 	const statsPageClassName = `app accountPage statsPage ${
 		gameHistory.isOpen ? "statsPageHistoryOpen" : ""
@@ -237,6 +86,8 @@ export default function StatsPage({
 		<div className={statsPageClassName}>
 			<main className="accountContent statsContent" aria-labelledby="stats-heading">
 				<h1 id="stats-heading">Stats</h1>
+     <p>History is saved in this browser only. It does not sync between devices and is removed when browser data is cleared.</p>
+     {hasHistoryStorageFailed() && <p role="status">History could not be saved. New results will be lost when you reload.</p>}
 				{/* TODO(premium): Re-enable this upgrade notice when stats limits return.
 					<section className="statsUpgradeNotice" aria-label="Stats limit">
 						<div>
@@ -281,18 +132,6 @@ export default function StatsPage({
 						))}
 					</div>
 				</div>
-				{status === "loading" && !selectedRecentLimit && (
-					<p className="accountMessage">Loading stats...</p>
-				)}
-				{recentStatus === "loading" && selectedRecentLimit && (
-					<p className="accountMessage">Loading recent stats...</p>
-				)}
-				{status === "error" && !selectedRecentLimit && (
-					<p className="accountMessage accountMessageerror">{message}</p>
-				)}
-				{recentStatus === "error" && selectedRecentLimit && (
-					<p className="accountMessage accountMessageerror">{recentMessage}</p>
-				)}
 				<StatPanel
 					title="All games"
 					stats={visibleStats.total}

@@ -1,3 +1,17 @@
+# Database-free operation
+
+Accounts, authentication, admin tools, account quotas, and server history are suspended. Their source and migrations are retained for deliberate restoration. The active backend does not import or initialize Postgres; no DATABASE_URL or migrations are required to build or start it. Use `npm run build` and `npm start` in the backend. AI checking still needs its existing OpenAI configuration; suggestions still need email configuration.
+
+All visitors can play and open Stats. History is stored under `bbLocalGameResults:browser`, with a one-time copy of the last active account's local history. Original account history is preserved. History does not sync across devices and clearing browser data removes it. If persistence is blocked or full, new results remain in memory until reload and the app displays a notice.
+
+Before deployment, verify Render's build/start/pre-deploy commands do not invoke `db:migrate`. Deploy backend before frontend and check health, anonymous checks, and history after reload. No Render configuration has been changed by this implementation.
+
+To restore accounts, re-enable backend route imports/registrations, restore frontend account routes and navigation, and deliberately reconnect session, quota, and remote-history flows. Provision and migrate a persistent database first. The suspended account UI and admin route test suites document the previous behavior.
+
+---
+
+The following reference describes the suspended account implementation, not the current runtime.
+
 # Getting Started with Create React App
 
 This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).

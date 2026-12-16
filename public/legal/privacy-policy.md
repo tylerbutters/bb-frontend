@@ -1,5 +1,8 @@
 # Bunsho Builder Privacy Policy
 
+Current service update (17 December 2026): Accounts, login, admin tools, account quotas, and server-side game history are disabled. You can use the app without signing in. Game history and stats are saved only in your browser, do not sync between devices, and are removed when browser data is cleared. Existing local history for the previously active account may be copied to browser history without deleting the original. When browser storage is unavailable, new history lasts only until reload. Answers are still sent to the backend and relevant providers for checking or translation; suggestions are still sent by email. Account-related descriptions below apply to the suspended features if restored.
+
+
 Effective date: 2 June 2026
 
 bunshobuilder.com (the "Site") is owned and operated by Bunsho Builder. Bunsho Builder is the data controller for the personal information described in this Privacy Policy.

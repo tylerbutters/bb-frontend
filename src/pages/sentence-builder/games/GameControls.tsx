@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from "react"
-import { Link } from "react-router-dom"
 import { checkGameAnswer, checkSandboxSentence } from "../../../api/games"
 import type { GameCheckResult, GameQuota, PromptDifficulty, User } from "../../../api/types"
-import { recordLocalGameResult } from "../../../gameStatsStorage"
+import { hasHistoryStorageFailed, recordLocalGameResult } from "../../../gameStatsStorage"
 import "./GameControls.css"
 
 const SHOW_FEEDBACK_BY_DEFAULT_STORAGE_KEY = "bbShowFeedbackByDefault"
@@ -68,8 +67,6 @@ export default function GameControls({
 	gameMode,
 	challengeId,
 	difficulty,
-	currentUser,
-	gameQuota,
 	prompt,
 	promptStatus,
 	answer,
@@ -88,19 +85,9 @@ export default function GameControls({
 	const hasAnswerChecker = hasGameAnswerChecker(gameMode)
 	const isSandboxCheck = gameMode === "sandbox"
 	const isChecking = checkStatus === "checking"
-	const isChallengeCheck = hasAnswerChecker && !isSandboxCheck
-	const requiresLogin = isChallengeCheck && !currentUser
-	const isLoggedOutSandboxCheck = false
-	const isFreeQuota =
-		isChallengeCheck && !requiresLogin && currentUser && gameQuota?.plan !== "premium"
-	const isQuotaExhausted = Boolean(!requiresLogin && isFreeQuota && gameQuota?.remaining === 0)
-	const isCheckDisabled =
-		!answer ||
-		isChecking ||
-		(!isSandboxCheck && (!prompt || promptStatus !== "ready")) ||
-		requiresLogin ||
-		isLoggedOutSandboxCheck ||
-		isQuotaExhausted
+ // All visitors can check answers; only request readiness controls the button.
+ const isCheckDisabled = !answer || isChecking ||
+  (!isSandboxCheck && (!prompt || promptStatus !== "ready"))
 
 	useEffect(() => {
 		showFeedbackByDefaultRef.current = showFeedbackByDefault
@@ -143,8 +130,8 @@ export default function GameControls({
 					serverQuota: nextFeedback.quota,
 				})
 			}
-			if (!isSandboxCheck && currentUser?.id != null) {
-				recordLocalGameResult(currentUser.id, {
+			if (!isSandboxCheck) {
+				recordLocalGameResult("browser", {
 					challengeId,
 					mode: gameMode,
 					difficulty,
@@ -190,7 +177,7 @@ export default function GameControls({
 
 	if (!isVisible || !hasAnswerChecker) return null
 
-	const showAnswerButtons = !requiresLogin && !isLoggedOutSandboxCheck && !isQuotaExhausted
+	const showAnswerButtons = true
 	const showClearButton = Boolean(onClearSentence && canClearSentence)
 	const hasFeedbackDetails = Boolean(feedback && !feedback.correct && feedback.feedback)
 	const canToggleFeedback = Boolean(
@@ -200,20 +187,7 @@ export default function GameControls({
 
 	return (
 		<div className="gameControls">
-			{requiresLogin && (
-				<div className="gameQuotaBlocker" role="status">
-					<p>Sign up to check challenge answers.</p>
-					<Link className="gameQuotaButton" to="/signup">
-						Sign up
-					</Link>
-				</div>
-			)}
-			{isQuotaExhausted && (
-				<div className="gameQuotaBlocker" role="status">
-					<p>You're out of challenge checks for today.</p>
-					<p>Come back tomorrow for more challenge practice.</p>
-				</div>
-			)}
+   {hasHistoryStorageFailed() && <p role="status">History could not be saved. New results will be lost when you reload.</p>}
 			{isChecking && (
 				<div className="gameCheckingFeedback" role="status" aria-label="Checking answer">
 					<span className="gameCheckingSpinner" aria-hidden="true" />

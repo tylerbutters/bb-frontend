@@ -108,24 +108,57 @@ const trackedModeLabels: Map<string, string> = new Map(
 const validDifficulties = new Set<string>(GAME_DIFFICULTIES)
 const HISTORY_PAGE_SIZE = 50
 
-function storageKey(userId: UserId) {
-	return `${STORAGE_KEY_PREFIX}:${userId}`
+const BROWSER_STORAGE_KEY = `${STORAGE_KEY_PREFIX}:browser`
+let sessionResults: StoredResults = {}
+let migrationComplete = false
+let storageFailed = false
+
+export function hasHistoryStorageFailed() { return storageFailed }
+
+function parseResults(value: string | null): StoredResults {
+ try {
+  const results = value ? JSON.parse(value)?.results : null
+  if (!results || typeof results !== "object" || Array.isArray(results)) return {}
+  return Object.fromEntries(Object.entries(results).filter(([, value]) => {
+   const result = value as LocalGameResult | null
+   return result && typeof result === "object" && trackedModeLabels.has(result.mode)
+    && typeof result.recordedAt === "string"
+    && [result.challengeId, result.prompt, result.answer, result.feedback].every(value => typeof value === "string")
+    && typeof result.correct === "boolean"
+    && typeof result.difficulty === "string" && validDifficulties.has(result.difficulty)
+  })) as StoredResults
+ } catch { return {} }
 }
 
-function readStoredResults(userId: UserId): StoredResults {
-	if (!userId) return {}
-
-	try {
-		const storedValue = window.localStorage.getItem(storageKey(userId))
-		const parsedValue = storedValue ? (JSON.parse(storedValue) as { results?: StoredResults }) : null
-		return parsedValue && typeof parsedValue.results === "object" ? parsedValue.results : {}
-	} catch {
-		return {}
-	}
+function readStoredResults(_userId: UserId): StoredResults {
+ try {
+  const storedValue = window.localStorage.getItem(BROWSER_STORAGE_KEY)
+  const stored = parseResults(storedValue)
+  try { migrationComplete = migrationComplete || JSON.parse(storedValue || "null")?.migrated === true } catch {}
+  if (!migrationComplete) {
+   // Copy only the last active account's local history; other profiles remain private.
+   let user: { id?: UserId } | null = null
+   try { user = JSON.parse(window.localStorage.getItem("bbCurrentUser") || "null") } catch {}
+   const legacy = user?.id != null
+    ? parseResults(window.localStorage.getItem(`${STORAGE_KEY_PREFIX}:${user.id}`)) : {}
+   sessionResults = { ...legacy, ...stored, ...sessionResults }
+   window.localStorage.setItem(BROWSER_STORAGE_KEY, JSON.stringify({ results: sessionResults, migrated: true }))
+   storageFailed = false
+   migrationComplete = true
+  }
+  sessionResults = { ...stored, ...sessionResults }
+ } catch { storageFailed = true }
+ return sessionResults
 }
 
-function writeStoredResults(userId: UserId, results: StoredResults) {
-	window.localStorage.setItem(storageKey(userId), JSON.stringify({ results }))
+function writeStoredResults(_userId: UserId, results: StoredResults) {
+ // Retain successful checks even if the browser blocks storage or its quota is full.
+ sessionResults = results
+ try {
+  window.localStorage.setItem(BROWSER_STORAGE_KEY, JSON.stringify({ results, migrated: migrationComplete }))
+  storageFailed = false
+ } catch { storageFailed = true }
+ window.dispatchEvent(new Event("bbHistoryChanged"))
 }
 
 function utcDayRange(date = new Date()) {

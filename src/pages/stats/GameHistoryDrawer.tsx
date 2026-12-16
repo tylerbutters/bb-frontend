@@ -1,20 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 import type { TouchEvent, WheelEvent } from "react"
 import { Link } from "react-router-dom"
-import { getErrorMessage } from "../../api/errors"
-import { getUserGameHistory, getUserStats } from "../../api/users"
-import type { GameHistoryItem, GameHistoryResponse, GameStats, User } from "../../api/types"
+import type { GameHistoryItem, GameStats, User } from "../../api/types"
 import {
-	emptyGameStatsResponse,
+ hasHistoryStorageFailed,
 	GAME_RECENT_FILTERS,
 	GAME_STAT_FILTERS,
 	getGameStatsFromHistoryItems,
 	getGameStatsForFilter,
 	getLocalGameHistory,
 	getLocalGameStats,
-	hasRecordedStats,
 	normalizeGameStats,
-	normalizeGameStatsResponse,
 	parseGameRecentLimit,
 } from "../../gameStatsStorage"
 import { CheckCircle2, Percent, Trophy, X, XCircle } from "lucide-react"
@@ -31,44 +27,8 @@ interface HistoryFilter {
 	recentLimit?: string
 }
 
-type HistorySource = "backend" | "local"
 type HistoryStatus = "idle" | "loading" | "loadingMore" | "refreshing" | "ready" | "error"
 type StatsStatus = "idle" | "loading" | "refreshing" | "ready"
-
-function normalizeHistoryItem(item: GameHistoryItem): GameHistoryItem {
-	return {
-		id: item?.id || item?.challengeId || "",
-		challengeId: item?.challengeId || "",
-		mode: item?.mode || "",
-		label: item?.label || item?.mode || "Game",
-		difficulty: item?.difficulty || "",
-		prompt: item?.prompt || "",
-		answer: item?.answer || "",
-		correct: Boolean(item?.correct),
-		feedback: item?.feedback || "",
-		createdAt: item?.createdAt || item?.recordedAt || "",
-	}
-}
-
-function normalizeHistoryResponse(history?: GameHistoryResponse | null): Required<GameHistoryResponse> {
-	return {
-		items: (history?.items || []).map(normalizeHistoryItem),
-		hasMore: Boolean(history?.hasMore),
-		nextOffset: history?.nextOffset ?? null,
-	}
-}
-
-function hasHistory(history?: GameHistoryResponse | null) {
-	return Boolean(history?.items?.length)
-}
-
-function getHistoryFilterKey({
-	mode = "all",
-	difficulty = "all",
-	recentLimit = "all",
-}: Partial<HistoryFilter> = {}) {
-	return [mode, difficulty, recentLimit || "all"].join(":")
-}
 
 function emptyHistoryStats() {
 	return normalizeGameStats()
@@ -108,327 +68,50 @@ function HistoryStatMetric({
 	)
 }
 
-export function useGameHistoryDrawer(currentUser?: User | null) {
-	const [historyFilter, setHistoryFilter] = useState<HistoryFilter | null>(null)
-	const [historyItems, setHistoryItems] = useState<GameHistoryItem[]>([])
-	const [historyStatus, setHistoryStatus] = useState<HistoryStatus>("idle")
-	const [historyMessage, setHistoryMessage] = useState("")
-	const [historyHasMore, setHistoryHasMore] = useState(false)
-	const [historyNextOffset, setHistoryNextOffset] = useState<number | null>(0)
-	const [historySource, setHistorySource] = useState<HistorySource>("backend")
-	const [historyDataKey, setHistoryDataKey] = useState<string | null>(null)
-	const [stats, setStats] = useState(() =>
-		currentUser
-			? getLocalGameStats(currentUser.id, {
-					todayOnly: false,
-				})
-			: emptyGameStatsResponse(),
-	)
-	const [statsStatus, setStatsStatus] = useState<StatsStatus>("idle")
-	const [isHistoryClosing, setIsHistoryClosing] = useState(false)
-	const historyStatusRef = useRef(historyStatus)
-	const statsStatusRef = useRef(statsStatus)
-	const isFreeStatsLimited = false
-	// TODO(premium): Re-enable free stats/history limits: currentUser?.plan !== "premium"
-
-	useEffect(() => {
-		historyStatusRef.current = historyStatus
-	}, [historyStatus])
-
-	useEffect(() => {
-		statsStatusRef.current = statsStatus
-	}, [statsStatus])
-
-	const loadHistoryPage = useCallback(async ({
-		filter = historyFilter,
-		offset = 0,
-		replace = false,
-		signal,
-		forceLocal = false,
-		background = false,
-	}: {
-		filter?: HistoryFilter | null
-		offset?: number
-		replace?: boolean
-		signal?: AbortSignal
-		forceLocal?: boolean
-		background?: boolean
-	} = {}) => {
-		if (!currentUser || !filter) return
-
-		const filterKey = getHistoryFilterKey(filter)
-		const recentLimit = parseGameRecentLimit(filter.recentLimit || "all")
-		const query = {
-			mode: filter.mode,
-			difficulty: filter.difficulty,
-			limit: recentLimit || HISTORY_PAGE_SIZE,
-			offset,
-		}
-		const localHistory = getLocalGameHistory(currentUser.id, query, {
-			todayOnly: isFreeStatsLimited,
-		})
-
-	function applyHistory(nextHistory: GameHistoryResponse, source: HistorySource) {
-			const normalizedHistory = normalizeHistoryResponse(nextHistory)
-			setHistoryItems((currentItems) =>
-				replace ? normalizedHistory.items : [...currentItems, ...normalizedHistory.items],
-			)
-			setHistoryHasMore(recentLimit ? false : normalizedHistory.hasMore)
-			setHistoryNextOffset(
-				recentLimit
-					? null
-					: (normalizedHistory.nextOffset ?? offset + normalizedHistory.items.length),
-			)
-			setHistorySource(source)
-			setHistoryDataKey(filterKey)
-			setHistoryStatus("ready")
-			setHistoryMessage("")
-		}
-
-		setHistoryStatus(background ? "refreshing" : replace ? "loading" : "loadingMore")
-		setHistoryMessage("")
-
-		if (forceLocal) {
-			applyHistory(localHistory, "local")
-			return
-		}
-
-		try {
-			const remoteHistory = await getUserGameHistory(currentUser.id, {
-				...query,
-				signal,
-			})
-			if (signal?.aborted) return
-
-			const normalizedRemoteHistory = normalizeHistoryResponse(remoteHistory)
-			if (offset === 0 && !hasHistory(normalizedRemoteHistory) && hasHistory(localHistory)) {
-				applyHistory(localHistory, "local")
-				return
-			}
-
-			applyHistory(normalizedRemoteHistory, "backend")
-		} catch (error) {
-			if (error instanceof Error && error.name === "AbortError") return
-
-			if (background) {
-				setHistoryStatus("ready")
-				return
-			}
-
-			if (hasHistory(localHistory)) {
-				applyHistory(localHistory, "local")
-				return
-			}
-
-			setHistoryStatus("error")
-			setHistoryMessage(getErrorMessage(error, "Could not load history."))
-			setHistoryHasMore(false)
-			setHistoryNextOffset(offset)
-		}
-	}, [currentUser, historyFilter, isFreeStatsLimited])
-
-	useEffect(() => {
-		if (!historyFilter || !currentUser) return
-		if (isHistoryClosing) return
-
-		const controller = new AbortController()
-		const isBackgroundRefresh = historyStatusRef.current === "refreshing"
-		loadHistoryPage({
-			filter: historyFilter,
-			offset: 0,
-			replace: true,
-			signal: controller.signal,
-			forceLocal: false,
-			background: isBackgroundRefresh,
-		})
-
-		return () => {
-			controller.abort()
-		}
-	}, [currentUser, historyFilter, isFreeStatsLimited, isHistoryClosing, loadHistoryPage])
-
-	useEffect(() => {
-		if (!historyFilter || !currentUser) return
-		if (isHistoryClosing) return
-
-		const controller = new AbortController()
-		const userId = currentUser.id
-		const isBackgroundRefresh = statsStatusRef.current === "refreshing"
-		const localStats = getLocalGameStats(userId, {
-			todayOnly: isFreeStatsLimited,
-		})
-		if (!isBackgroundRefresh) {
-			setStats(localStats)
-		}
-
-		async function loadStats() {
-			setStatsStatus(isBackgroundRefresh ? "refreshing" : "loading")
-
-			try {
-				const nextStats = await getUserStats(userId, {
-					signal: controller.signal,
-				})
-				if (controller.signal.aborted) return
-
-				const normalizedStats = normalizeGameStatsResponse(nextStats, localStats)
-				setStats(hasRecordedStats(normalizedStats) ? normalizedStats : localStats)
-				setStatsStatus("ready")
-			} catch (error) {
-				if (error instanceof Error && error.name === "AbortError") return
-
-				if (isBackgroundRefresh) {
-					setStatsStatus("ready")
-					return
-				}
-
-				setStats(localStats)
-				setStatsStatus("ready")
-			}
-		}
-
-		loadStats()
-
-		return () => {
-			controller.abort()
-		}
-	}, [currentUser, historyFilter, isFreeStatsLimited, isHistoryClosing])
-
-	useEffect(() => {
-		if (!isHistoryClosing) return
-
-		const timeoutId = window.setTimeout(finishClosingHistory, HISTORY_DRAWER_ANIMATION_MS)
-
-		return () => {
-			window.clearTimeout(timeoutId)
-		}
-	}, [isHistoryClosing])
-
-	function openHistory({
-		mode = "all",
-		label,
-		difficulty = "all",
-		recentLimit = "all",
-	}: Partial<HistoryFilter> & { label: string }) {
-		const nextFilter = {
-			mode,
-			label,
-			difficulty,
-			recentLimit,
-		}
-		const hasCurrentData = historyDataKey === getHistoryFilterKey(nextFilter)
-
-		setIsHistoryClosing(false)
-		setHistoryFilter(nextFilter)
-		setHistoryMessage("")
-
-		if (!currentUser) {
-			setStats(emptyGameStatsResponse())
-			setStatsStatus("ready")
-			setHistoryItems([])
-			setHistoryStatus("ready")
-			setHistoryHasMore(false)
-			setHistoryNextOffset(0)
-			setHistorySource("backend")
-			setHistoryDataKey(null)
-			return
-		}
-
-		if (hasCurrentData) {
-			setStatsStatus("refreshing")
-			setHistoryStatus("refreshing")
-		} else {
-			setStats(emptyGameStatsResponse())
-			setStatsStatus("loading")
-			setHistoryItems([])
-			setHistoryStatus("loading")
-			setHistoryHasMore(false)
-			setHistoryNextOffset(0)
-			setHistorySource("backend")
-			setHistoryDataKey(null)
-		}
-	}
-
-	function closeHistory() {
-		if (!historyFilter || isHistoryClosing) return
-
-		setIsHistoryClosing(true)
-	}
-
-	function finishClosingHistory() {
-		setHistoryFilter(null)
-		setHistoryMessage("")
-		setIsHistoryClosing(false)
-	}
-
-	function selectHistoryDifficulty(difficulty: string) {
-		if (!historyFilter || isHistoryClosing || historyFilter.difficulty === difficulty) return
-
-		setStats(emptyGameStatsResponse())
-		setStatsStatus("loading")
-		setHistoryItems([])
-		setHistoryStatus("loading")
-		setHistoryMessage("")
-		setHistoryHasMore(false)
-		setHistoryNextOffset(0)
-		setHistorySource("backend")
-		setHistoryDataKey(null)
-		setHistoryFilter((currentFilter: HistoryFilter | null) =>
-			currentFilter ? { ...currentFilter, difficulty } : currentFilter,
-		)
-	}
-
-	function selectRecentLimit(recentLimit: string) {
-		if (!historyFilter || isHistoryClosing || historyFilter.recentLimit === recentLimit) return
-
-		setStats(emptyGameStatsResponse())
-		setStatsStatus("loading")
-		setHistoryItems([])
-		setHistoryStatus("loading")
-		setHistoryMessage("")
-		setHistoryHasMore(false)
-		setHistoryNextOffset(0)
-		setHistorySource("backend")
-		setHistoryDataKey(null)
-		setHistoryFilter((currentFilter: HistoryFilter | null) =>
-			currentFilter ? { ...currentFilter, recentLimit } : currentFilter,
-		)
-	}
-
-	function loadMoreHistory() {
-		if (parseGameRecentLimit(historyFilter?.recentLimit || "all")) return
-
-		loadHistoryPage({
-			offset: historyNextOffset || 0,
-			replace: false,
-			forceLocal: historySource === "local",
-		})
-	}
-
-	return {
-		closeHistory,
-		drawerProps: {
-			filter: historyFilter,
-			recentFilters: GAME_RECENT_FILTERS,
-			stats: parseGameRecentLimit(historyFilter?.recentLimit || "all")
-				? getGameStatsFromHistoryItems(historyItems)
-				: getGameStatsForFilter(stats, historyFilter || {}),
-			isFreeStatsLimited,
-			statsStatus,
-			items: historyItems,
-			status: historyStatus,
-			message: historyMessage,
-			hasMore: historyHasMore,
-			isClosing: isHistoryClosing,
-			requiresLogin: Boolean(historyFilter && !currentUser),
-			onClose: closeHistory,
-			onCloseAnimationEnd: finishClosingHistory,
-			onDifficultyChange: selectHistoryDifficulty,
-			onRecentLimitChange: selectRecentLimit,
-			onLoadMore: loadMoreHistory,
-		},
-		isOpen: Boolean(historyFilter && !isHistoryClosing),
-		openHistory,
-	}
+export function useGameHistoryDrawer(_currentUser?: User | null) {
+ const [filter, setFilter] = useState<HistoryFilter | null>(null)
+ const [pageCount, setPageCount] = useState(1)
+ const [isClosing, setIsClosing] = useState(false)
+ const [, refresh] = useState(0)
+ useEffect(() => {
+  const update = () => refresh(value => value + 1)
+  window.addEventListener("bbHistoryChanged", update)
+  return () => window.removeEventListener("bbHistoryChanged", update)
+ }, [])
+ function finishClosingHistory() { setFilter(null); setIsClosing(false) }
+ useEffect(() => {
+  if (!isClosing) return
+  const timer = window.setTimeout(finishClosingHistory, HISTORY_DRAWER_ANIMATION_MS)
+  return () => window.clearTimeout(timer)
+ }, [isClosing])
+ const recentLimit = parseGameRecentLimit(filter?.recentLimit)
+ // Read one page at a time: the storage helper deliberately caps each page at 100.
+ const pages = Array.from({ length: recentLimit ? 1 : pageCount }, (_, index) =>
+  getLocalGameHistory("browser", { ...filter, limit: recentLimit || HISTORY_PAGE_SIZE,
+   offset: index * HISTORY_PAGE_SIZE }))
+ const items = pages.flatMap(page => page.items || [])
+ const closeHistory = () => setIsClosing(true)
+ return {
+  closeHistory,
+  isOpen: Boolean(filter && !isClosing),
+  openHistory(next: Partial<HistoryFilter> & { label: string }) {
+   setPageCount(1); setIsClosing(false)
+   setFilter({ mode: "all", difficulty: "all", ...next })
+  },
+  drawerProps: {
+   filter, recentFilters: GAME_RECENT_FILTERS,
+   stats: recentLimit ? getGameStatsFromHistoryItems(items)
+    : getGameStatsForFilter(getLocalGameStats("browser"), filter || {}),
+   isFreeStatsLimited: false, statsStatus: "ready" as const, items, status: "ready" as const,
+   message: hasHistoryStorageFailed() ? "History could not be saved. New results will be lost when you reload." : "",
+   hasMore: !recentLimit && Boolean(pages[pages.length - 1]?.hasMore),
+   isClosing, requiresLogin: false, onClose: closeHistory,
+   onCloseAnimationEnd: finishClosingHistory,
+   onDifficultyChange(difficulty: string) { setPageCount(1); setFilter(value => value && ({ ...value, difficulty })) },
+   onRecentLimitChange(recentLimit: string) { setPageCount(1); setFilter(value => value && ({ ...value, recentLimit })) },
+   onLoadMore() { setPageCount(value => value + 1) },
+  },
+ }
 }
 
 interface GameHistoryDrawerProps {

@@ -211,16 +211,10 @@ async function waitForDefaultGameQuotaLoad(previousRequestCount = 0) {
 	})
 }
 
-async function loginDefaultUser() {
-	fireEvent.click(screen.getByRole("link", { name: "Login" }))
-	fireEvent.change(screen.getByLabelText("Email"), { target: { value: "tyler@example.com" } })
-	fireEvent.change(screen.getByLabelText("Password"), { target: { value: "password1" } })
-	fireEvent.click(screen.getByRole("button", { name: "Login" }))
-
-	await screen.findByRole("tab", { name: "Build" })
-	expect(screen.getByRole("link", { name: "Account" })).toBeInTheDocument()
-	expect(window.location.pathname).toBe("/")
-	await waitForDefaultGameQuotaLoad()
+async function prepareAnonymousGameplay() {
+ await screen.findByRole("tab", { name: "Build" })
+ expect(screen.queryByRole("link", { name: "Account" })).not.toBeInTheDocument()
+ expect(window.location.pathname).toBe("/")
 }
 
 function choosePunctuation(mark = "。") {
@@ -228,12 +222,9 @@ function choosePunctuation(mark = "。") {
 	fireEvent.click(screen.getByRole("button", { name: mark }))
 }
 
-function expectLoggedOutChallengeCheckBlocked() {
-	const quotaBlocker = screen.getByRole("status")
-
-	expect(within(quotaBlocker).getByText("Sign up to check challenge answers.")).toBeInTheDocument()
-	expect(within(quotaBlocker).getByRole("link", { name: "Sign up" })).toHaveAttribute("href", "/signup")
-	expect(screen.queryByRole("button", { name: "Check" })).not.toBeInTheDocument()
+function expectAnonymousChallengeCheckAvailable() {
+ expect(screen.queryByText("Sign up to check challenge answers.")).not.toBeInTheDocument()
+ expect(screen.getByRole("button", { name: "Check" })).toBeInTheDocument()
 }
 
 beforeEach(() => {
@@ -452,8 +443,8 @@ test("renders the initial add button", () => {
 		"href",
 		"/suggestions",
 	)
-	expect(screen.getByRole("link", { name: "Login" })).toBeInTheDocument()
-	expect(screen.getByRole("link", { name: "Sign up" })).toBeInTheDocument()
+	expect(screen.queryByRole("link", { name: "Login" })).not.toBeInTheDocument()
+	expect(screen.queryByRole("link", { name: "Sign up" })).not.toBeInTheDocument()
 	expect(screen.queryByRole("contentinfo", { name: "Legal" })).not.toBeInTheDocument()
 	expect(screen.queryByRole("link", { name: "Terms" })).not.toBeInTheDocument()
 	expect(screen.queryByRole("link", { name: "Privacy" })).not.toBeInTheDocument()
@@ -553,6 +544,8 @@ test("redirects away from the disabled buy premium page", async () => {
 	expect(screen.getByRole("link", { name: "Bunsho Builder" })).toHaveAttribute("href", "/")
 })
 
+// Retained as restoration coverage for the suspended account and remote-history UI.
+describe.skip("database-backed account UI (suspended)", () => {
 test("opens the sign up page, confirms the email code, and creates an account", async () => {
 	render(<App />)
 
@@ -779,7 +772,7 @@ test("logs in and replaces auth links with the user name", async () => {
 test("opens account from the user menu and updates account details", async () => {
 	render(<App />)
 
-	await loginDefaultUser()
+	await prepareAnonymousGameplay()
 	fireEvent.click(screen.getByRole("link", { name: "Account" }))
 
 	expect(window.location.pathname).toBe("/account")
@@ -864,7 +857,7 @@ test("opens account from the user menu and updates account details", async () =>
 test("deletes an account from the account page", async () => {
 	render(<App />)
 
-	await loginDefaultUser()
+	await prepareAnonymousGameplay()
 	fireEvent.click(screen.getByRole("link", { name: "Account" }))
 	fireEvent.click(screen.getByRole("button", { name: "Delete account" }))
 
@@ -895,7 +888,7 @@ test("deletes an account from the account page", async () => {
 test("opens stats from the top nav", async () => {
 	render(<App />)
 
-	await loginDefaultUser()
+	await prepareAnonymousGameplay()
 	fireEvent.click(screen.getByRole("link", { name: "Stats" }))
 
 	await waitFor(() => {
@@ -985,7 +978,7 @@ test("opens stats from the top nav", async () => {
 test("opens paginated game history from a stats panel", async () => {
 	render(<App />)
 
-	await loginDefaultUser()
+	await prepareAnonymousGameplay()
 	fireEvent.click(screen.getByRole("link", { name: "Stats" }))
 	await waitFor(() => {
 		expect(screen.getByRole("heading", { name: "Stats" })).toBeInTheDocument()
@@ -1156,7 +1149,7 @@ test("opens game history with empty metrics and a loading spinner", async () => 
 
 	render(<App />)
 
-	await loginDefaultUser()
+	await prepareAnonymousGameplay()
 	fireEvent.click(screen.getByRole("link", { name: "Stats" }))
 
 	await waitFor(() => {
@@ -1299,7 +1292,7 @@ test("reopens populated game history while refreshing it in the background", asy
 
 	render(<App />)
 
-	await loginDefaultUser()
+	await prepareAnonymousGameplay()
 	fireEvent.click(screen.getByRole("link", { name: "Stats" }))
 
 	await waitFor(() => {
@@ -1411,7 +1404,7 @@ test("opens game history from the sentence builder prompt panel", async () => {
 
 	expect(screen.queryByRole("button", { name: "History" })).not.toBeInTheDocument()
 
-	await loginDefaultUser()
+	await prepareAnonymousGameplay()
 	expect(screen.queryByRole("button", { name: "History" })).not.toBeInTheDocument()
 
 	fireEvent.click(screen.getByRole("tab", { name: "Translate" }))
@@ -2006,6 +1999,8 @@ test("renders the login page at the login route", () => {
 	expect(screen.getByLabelText("Password")).toBeInTheDocument()
 })
 
+})
+
 test("switches game tabs and clears the sentence", async () => {
 	jest.spyOn(Math, "random").mockReturnValue(0)
 
@@ -2047,7 +2042,7 @@ test("switches game tabs and clears the sentence", async () => {
 test("does not show the free challenge limit intro while premium is disabled", async () => {
 	render(<App />)
 
-	await loginDefaultUser()
+	await prepareAnonymousGameplay()
 
 	fireEvent.click(screen.getByRole("tab", { name: "Translate" }))
 	await waitFor(() => {
@@ -2065,6 +2060,7 @@ test("does not show the free challenge limit intro while premium is disabled", a
 	expect(screen.queryByRole("dialog", { name: "Free challenge checks" })).not.toBeInTheDocument()
 })
 
+describe.skip("account quota UI (suspended)", () => {
 test("blocks challenge checks when the daily quota is exhausted", async () => {
 	fetchMock.mockImplementation((url) => {
 		if (url === `${API_BASE_URL}/login`) {
@@ -2115,7 +2111,7 @@ test("blocks challenge checks when the daily quota is exhausted", async () => {
 
 	render(<App />)
 
-	await loginDefaultUser()
+	await prepareAnonymousGameplay()
 
 	fireEvent.click(screen.getByRole("tab", { name: "Translate" }))
 	await waitFor(() => {
@@ -2197,7 +2193,7 @@ test("shows the daily quota blocker when prompt loading returns a quota error", 
 
 	render(<App />)
 
-	await loginDefaultUser()
+	await prepareAnonymousGameplay()
 	window.localStorage.setItem("bbFreeGameLimitIntroDismissed:1", "true")
 
 	fireEvent.click(screen.getByRole("tab", { name: "Translate" }))
@@ -2355,6 +2351,8 @@ test("clears stale login state when a challenge check requires auth", async () =
 	expect(screen.queryByRole("button", { name: "Check again" })).not.toBeInTheDocument()
 })
 
+})
+
 test("does not apply the old 3-check local fallback limit", async () => {
 	let promptIndex = 0
 
@@ -2426,7 +2424,7 @@ test("does not apply the old 3-check local fallback limit", async () => {
 
 	render(<App />)
 
-	await loginDefaultUser()
+	await prepareAnonymousGameplay()
 
 	fireEvent.click(screen.getByRole("tab", { name: "Translate" }))
 	await waitFor(() => {
@@ -2676,7 +2674,7 @@ test("populates conjugation game elements from Japanese translation prompt data"
 	expect(screen.getAllByText("食べ").length).toBeGreaterThan(0)
 	expect(screen.getAllByText("たべ").length).toBeGreaterThan(0)
 	expect(screen.getAllByText("る").length).toBeGreaterThan(0)
-	expectLoggedOutChallengeCheckBlocked()
+	expectAnonymousChallengeCheckAvailable()
 })
 
 test("does not restore generated elements when switching to translate or sandbox", async () => {
@@ -2791,7 +2789,7 @@ test("populates particle game elements without preselected particles", async () 
 	expect(screen.queryByText("は")).not.toBeInTheDocument()
 	expect(screen.queryByText("を")).not.toBeInTheDocument()
 	expect(screen.queryByRole("button", { name: "Clear all" })).not.toBeInTheDocument()
-	expectLoggedOutChallengeCheckBlocked()
+	expectAnonymousChallengeCheckAvailable()
 })
 
 test("locks generated prompt elements from word replacement and deletion", async () => {
@@ -2877,7 +2875,7 @@ test("populates reorder game elements in the generated scrambled order", async (
 	expect(screen.getAllByText("む").length).toBeGreaterThan(0)
 	expect(screen.getAllByText("彼女").length).toBeGreaterThan(0)
 	expect(screen.getAllByText("は").length).toBeGreaterThan(0)
-	expectLoggedOutChallengeCheckBlocked()
+	expectAnonymousChallengeCheckAvailable()
 })
 
 test("populates fix sentence game elements with one mistake", async () => {
@@ -2920,7 +2918,7 @@ test("populates fix sentence game elements with one mistake", async () => {
 	expect(screen.getAllByText("に").length).toBeGreaterThan(0)
 	expect(screen.getAllByText("食べ").length).toBeGreaterThan(0)
 	expect(screen.queryByText("を")).not.toBeInTheDocument()
-	expectLoggedOutChallengeCheckBlocked()
+	expectAnonymousChallengeCheckAvailable()
 })
 
 test("changing translate difficulty regenerates the prompt and clears sentence elements", async () => {
@@ -3026,7 +3024,7 @@ test("regenerates the translate prompt and clears sentence elements", async () =
 
 	render(<App />)
 
-	await loginDefaultUser()
+	await prepareAnonymousGameplay()
 
 	fireEvent.click(screen.getByRole("tab", { name: "Translate" }))
 
@@ -3119,7 +3117,7 @@ test("sends the same challenge ID for repeated checks on one prompt", async () =
 
 	render(<App />)
 
-	await loginDefaultUser()
+	await prepareAnonymousGameplay()
 
 	fireEvent.click(screen.getByRole("tab", { name: "Translate" }))
 
@@ -3214,7 +3212,7 @@ test("shows challenge feedback returned by the answer check", async () => {
 
 	render(<App />)
 
-	await loginDefaultUser()
+	await prepareAnonymousGameplay()
 
 	fireEvent.click(screen.getByRole("tab", { name: "Translate" }))
 
@@ -3302,7 +3300,7 @@ test("calls prompt and check endpoints with a random real mode for shuffle", asy
 
 	render(<App />)
 
-	await loginDefaultUser()
+	await prepareAnonymousGameplay()
 
 	fireEvent.click(screen.getByRole("tab", { name: "Random" }))
 
